@@ -1,0 +1,18 @@
+name: ChatFormatter
+main: ru.funduk.chatformatter.ChatFormatter
+version: 1.0.0
+api-version: '1.20'
+description: Форматирование чата, префиксы/суффиксы/группы LuckPerms, входы/выходы и редактирование командами
+author: FunDuk
+soft-depend: [LuckPerms, PlaceholderAPI]
+
+commands:
+  chatfmt:
+    description: Настройка форматирования чата
+    aliases: [cfmt, chatformat]
+    usage: /<command> <help|reload|set|get|reset|group|player|mode|list|preview>
+
+permissions:
+  chatfmt.admin:
+    description: 'Право на редактирование настроек чата командами (используется только при settings.edit-mode: PERMISSION)'
+    default: false

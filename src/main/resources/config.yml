@@ -1,0 +1,75 @@
+# ============================================================================
+#  ChatFormatter v1.0.0 — конфигурация чата для Minecraft 1.20.1 (Mohist)
+#  После правки файла: /chatfmt reload (или перезапуск сервера)
+#  Редактировать можно и в игре: /chatfmt set <путь> <значение>
+# ============================================================================
+
+settings:
+  # Режим доступа к редактированию командами:
+  #   OP_ONLY     — только операторы (по умолчанию; право chatfmt.admin никому не выдаётся)
+  #   PERMISSION  — только игроки, которым вручную выдано право chatfmt.admin (даже оп без права не сможет)
+  #   CONFIG_ONLY — редактирование командами полностью отключено, только правка config.yml
+  # Консоль всегда может редактировать, кроме режима CONFIG_ONLY (там консоли доступен только /chatfmt reload).
+  edit-mode: OP_ONLY
+
+  # Право, проверяемое в режиме PERMISSION (в plugin.yml имеет default: false)
+  admin-permission: chatfmt.admin
+
+  # Префикс служебных сообщений плагина
+  plugin-prefix: '&8[&bChatFormatter&8] &r'
+
+  # Выводить подробные сообщения в консоль при отладке
+  debug: false
+
+format:
+  # Общий формат строки чата. Доступные плейсхолдеры:
+  #   %prefix%        — префикс из LuckPerms (или переопределение из groups.<группа>.prefix)
+  #   %suffix%        — суффикс из LuckPerms (или переопределение из groups.<группа>.suffix)
+  #   %group%         — имя первичной группы LuckPerms
+  #   %group_display% — отображаемое имя группы (config / LuckPerms meta display-name / имя группы)
+  #   %name%          — ник игрока с цветом ника
+  #   %display_name%  — display name игрока (или ник) с цветом ника
+  #   %player%        — ник без цвета
+  #   %world%         — название мира игрока
+  #   %message%       — текст сообщения с применением настроек цвета
+  #   %lp_meta_<key>% — произвольная meta из LuckPerms (например %lp_meta_job%)
+  #   плейсхолдеры PlaceholderAPI (если установлен)
+  chat: '%prefix%&r %display_name%%suffix%&r &8» &r%message%'
+
+  # Цвет ника по умолчанию (если нет переопределения в groups и meta name-color в LuckPerms)
+  default-name-color: '&f'
+
+  # Цвет сообщения по умолчанию (применяется к сообщению без собственных цветов)
+  default-message-color: '&f'
+
+  # Разрешать игрокам использовать цветовые коды & и &#RRGGBB в сообщении
+  allow-colors-in-message: true
+
+  # Принудительно перекрашивать сообщение в default-message-color (убирает все цвета из ввода игрока)
+  force-message-color: false
+
+  # Максимальная длина сообщения в символах (0 = без ограничения)
+  max-message-length: 0
+
+groups:
+  # Использовать переопределения из раздела groups (false = брать всё только из LuckPerms)
+  use-config-overrides: true
+
+  # Переопределения для первичной группы LuckPerms.
+  # Указанные поля заменяют данные LuckPerms; отсутствующие — берутся из LuckPerms.
+  # Пример для группы admin (создайте группу в LuckPerms и установите её как primary):
+  #   admin:
+  #     display-name: 'Администратор'
+  #     prefix: '&4[&cАдмин&4] &r'
+  #     suffix: '&4[&c★&4]&r'
+  #     name-color: '&c'
+  #     message-color: '&f'
+  # Удалить переопределение можно командой: /chatfmt group admin prefix none
+
+join-quit:
+  # Включить кастомные сообщения о входе/выходе
+  enabled: true
+
+  # Поддерживаются те же плейсхолдеры, что и в format.chat (%message% пустой)
+  join: '&8[&a+&8] %prefix%&r %display_name%%suffix%&r &7вошёл на сервер'
+  quit: '&8[&c-&8] %prefix%&r %display_name%%suffix%&r &7вышел с сервера'
