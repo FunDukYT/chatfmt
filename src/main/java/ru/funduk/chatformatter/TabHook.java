@@ -13,7 +13,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 /**
  * Интеграция с TAB (NEZNAMY): передаёт цвета ников, префиксы и суффиксы
  * в tablist через TabListFormatManager и регистрирует плейсхолдеры TAB.
- * Совместимо с TAB 5.5+ и 6.x (API-сигнатуры совпадают).
+ * PlaceholderAPI не требуется. Совместимо с TAB 5.5+ и 6.x.
  */
 public final class TabHook {
 
@@ -43,21 +43,27 @@ public final class TabHook {
         try {
             TabAPI api = TabAPI.getInstance();
             if (api == null) {
+                warn("TAB установлен, но TabAPI не инициализирован.");
                 return;
             }
             TabPlayer tabPlayer = api.getPlayer(player.getUniqueId());
             TabListFormatManager format = api.getTabListFormatManager();
-            if (tabPlayer == null || format == null) {
+            if (format == null) {
+                warn("TAB: tablist-name-formatting отключён в plugins/TAB/config.yml — "
+                        + "включите tablist-name-formatting.enabled: true.");
                 return;
             }
-            String prefix = formatter.getTabPrefix(player);
-            String suffix = formatter.getTabSuffix(player);
+            if (tabPlayer == null) {
+                return; // TAB ещё не загрузил игрока; повторное применение запланировано по таймеру
+            }
+            String prefix = formatter.getTabPrefixRaw(player);
+            String suffix = formatter.getTabSuffixRaw(player);
             format.setPrefix(tabPlayer, prefix.isEmpty() ? null : prefix);
-            format.setName(tabPlayer, formatter.getTabName(player));
+            format.setName(tabPlayer, formatter.getTabNameRaw(player));
             format.setSuffix(tabPlayer, suffix.isEmpty() ? null : suffix);
         } catch (LinkageError | RuntimeException e) {
             warn("TAB API недоступен или несовместим: " + e.getMessage()
-                    + ". Используйте TAB 5.5+ / 6.x или настройте плейсхолдеры %chatfmt_name% в TAB.");
+                    + ". Используйте TAB 5.5+ / 6.x или настройте %chatfmt_name% в TAB.");
         }
     }
 
@@ -67,6 +73,36 @@ public final class TabHook {
         }
         for (Player player : Bukkit.getOnlinePlayers()) {
             apply(player);
+        }
+    }
+
+    /** Диагностика для /chatfmt tabinfo. */
+    public String describe(Player player) {
+        if (!enabled) {
+            return "интеграция выключена (TAB не установлен или settings.tab-integration: false)";
+        }
+        try {
+            TabAPI api = TabAPI.getInstance();
+            if (api == null) {
+                return "TabAPI = null";
+            }
+            TabListFormatManager format = api.getTabListFormatManager();
+            TabPlayer tabPlayer = player == null ? null : api.getPlayer(player.getUniqueId());
+            String state = "TabAPI: ок, tablist-name-formatting: "
+                    + (format == null ? "ОТКЛЮЧЁН" : "включён")
+                    + (player == null ? "" : ", TabPlayer: " + (tabPlayer == null ? "не загружен" : "загружен"));
+            if (player != null && format != null && tabPlayer != null) {
+                state += "\n&7  TAB custom name: &f" + safe(format.getCustomName(tabPlayer))
+                        + "&7, prefix: &f" + safe(format.getCustomPrefix(tabPlayer))
+                        + "&7, suffix: &f" + safe(format.getCustomSuffix(tabPlayer));
+            }
+            if (player != null) {
+                state += "\n&7  ChatFormatter name: &f" + safe(formatter.getTabNameRaw(player))
+                        + "&7, prefix: &f" + safe(formatter.getTabPrefixRaw(player));
+            }
+            return state;
+        } catch (LinkageError | RuntimeException e) {
+            return "ошибка TAB API: " + e.getMessage();
         }
     }
 
@@ -85,11 +121,11 @@ public final class TabHook {
             });
             api.getEventBus().register(TabLoadEvent.class, (EventHandler<TabLoadEvent>) event -> applyAll());
 
-            // Плейсхолдеры TAB (работают и без PlaceholderAPI)
-            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_name%", 100, tp -> nameOf(tp));
-            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_namecolor%", 100, tp -> colorOf(tp));
-            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_prefix%", 100, tp -> prefixOf(tp));
-            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_suffix%", 100, tp -> suffixOf(tp));
+            // Нативные плейсхолдеры TAB (работают без PlaceholderAPI)
+            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_name%", 100, tp -> rawNameOf(tp));
+            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_namecolor%", 100, tp -> rawColorOf(tp));
+            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_prefix%", 100, tp -> rawPrefixOf(tp));
+            api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_suffix%", 100, tp -> rawSuffixOf(tp));
             api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_group%", 100, tp -> groupOf(tp));
 
             plugin.getLogger().info("TAB обнаружен: цвета ников и префиксы синхронизируются с tablist.");
@@ -98,29 +134,33 @@ public final class TabHook {
         }
     }
 
-    private String nameOf(TabPlayer tp) {
+    private String rawNameOf(TabPlayer tp) {
         Player player = Bukkit.getPlayer(tp.getUniqueId());
-        return player == null ? "" : formatter.getTabName(player);
+        return player == null ? "" : formatter.getTabNameRaw(player);
     }
 
-    private String colorOf(TabPlayer tp) {
+    private String rawColorOf(TabPlayer tp) {
         Player player = Bukkit.getPlayer(tp.getUniqueId());
-        return player == null ? "" : formatter.getTabNameColor(player);
+        return player == null ? "" : formatter.getTabNameColorRaw(player);
     }
 
-    private String prefixOf(TabPlayer tp) {
+    private String rawPrefixOf(TabPlayer tp) {
         Player player = Bukkit.getPlayer(tp.getUniqueId());
-        return player == null ? "" : formatter.getTabPrefix(player);
+        return player == null ? "" : formatter.getTabPrefixRaw(player);
     }
 
-    private String suffixOf(TabPlayer tp) {
+    private String rawSuffixOf(TabPlayer tp) {
         Player player = Bukkit.getPlayer(tp.getUniqueId());
-        return player == null ? "" : formatter.getTabSuffix(player);
+        return player == null ? "" : formatter.getTabSuffixRaw(player);
     }
 
     private String groupOf(TabPlayer tp) {
         Player player = Bukkit.getPlayer(tp.getUniqueId());
         return player == null ? "" : formatter.getPlayerGroup(player);
+    }
+
+    private static String safe(String value) {
+        return value == null || value.isEmpty() ? "(пусто)" : value.replace("&", "&&");
     }
 
     private void warn(String message) {

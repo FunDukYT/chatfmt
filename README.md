@@ -18,7 +18,7 @@
 ## Установка
 
 1. Установите **LuckPerms** (рекомендуется 5.4.x для 1.20.1), при желании **TAB** (5.5+ / 6.x) и **PlaceholderAPI**.
-2. Скопируйте `target/ChatFormatter-1.1.0.jar` в папку `plugins/` сервера.
+2. Скопируйте `target/ChatFormatter-1.1.1.jar` в папку `plugins/` сервера.
 3. Запустите сервер — появятся `plugins/ChatFormatter/config.yml` и `players.yml`.
 4. Настройте файл и выполните `/chatfmt reload` (или перезапустите сервер).
 
@@ -33,7 +33,7 @@
 mvn clean package
 ```
 
-Готовый файл: `target/ChatFormatter-1.1.0.jar`. На Windows можно запустить `build.bat`.
+Готовый файл: `target/ChatFormatter-1.1.1.jar`. На Windows можно запустить `build.bat`.
 
 ## Права на редактирование (`settings.edit-mode`)
 
@@ -55,6 +55,7 @@ mvn clean package
 |---------|----------|
 | `/chatfmt help` | Справка и текущий режим прав |
 | `/chatfmt reload` | Перезагрузить `config.yml` и обновить TAB |
+| `/chatfmt tabinfo` | Диагностика интеграции с TAB (состояние API и текущие значения) |
 | `/chatfmt get <путь>` | Показать значение параметра |
 | `/chatfmt set <путь> <значение>` | Изменить параметр (поддерживаются цвета по названию) |
 | `/chatfmt reset <путь>` | Сбросить параметр к значению по умолчанию |
@@ -121,6 +122,14 @@ mvn clean package
 - регистрирует плейсхолдеры TAB: `%chatfmt_name%`, `%chatfmt_namecolor%`, `%chatfmt_prefix%`, `%chatfmt_suffix%`, `%chatfmt_group%`;
 - при наличии PlaceholderAPI регистрирует расширение с теми же плейсхолдерами (`%chatfmt_...%`).
 
+**PlaceholderAPI для интеграции с TAB не нужен** — плагин работает напрямую через TAB API и сам регистрирует `%chatfmt_*%` в менеджере плейсхолдеров TAB.
+
+Если цвета в табе не появились:
+1. Проверьте `/chatfmt tabinfo` — покажет, включён ли `tablist-name-formatting`, загружен ли `TabPlayer` и какие значения передаются.
+2. В `plugins/TAB/config.yml` должно быть `tablist-name-formatting.enabled: true` (иначе `TabListFormatManager` возвращает `null`; в логах будет предупреждение `[ChatFormatter]`).
+3. Убедитесь, что версия TAB 5.5+ / 6.x и `settings.tab-integration: true` в `config.yml` ChatFormatter.
+4. При желании задайте формат вручную в `TAB/groups.yml` (см. ниже) — сработает даже при выключенной прямой интеграции.
+
 Если хотите управлять форматом в `groups.yml` TAB вручную, отключите `settings.tab-integration: false` и используйте, например:
 
 ```yaml
@@ -151,5 +160,6 @@ _DEFAULT_:
 ## Замечания по совместимости
 
 - Плагин использует стандартное событие Bukkit `AsyncPlayerChatEvent` и работает на совместимых ядрах (включая Mohist 1.20.1) без дополнительных модов на стороне сервера.
+- Для отображения цветов в tablist через TAB API нужен включённый `tablist-name-formatting` в конфиге TAB; при ошибке проверяйте `/chatfmt tabinfo` и логи сервера.
 - Все чтения LuckPerms идут по in-memory кэшу и безопасны из асинхронного обработчика чата.
 - `%message%` подставляется последним, поэтому игрок не может подменить плейсхолдеры сообщением.

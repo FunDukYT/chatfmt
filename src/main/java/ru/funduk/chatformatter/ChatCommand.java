@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 public final class ChatCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-            "help", "reload", "set", "get", "reset", "group", "player", "lp", "mode", "list", "preview"
+            "help", "reload", "set", "get", "reset", "group", "player", "lp", "mode", "list", "preview", "tabinfo"
     );
     private static final List<String> GROUP_FIELDS = List.of(
             "prefix", "suffix", "display-name", "name-color", "message-color"
@@ -71,6 +71,15 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             case "lp" -> handleLp(sender, args);
             case "list" -> handleList(sender);
             case "preview" -> handlePreview(sender, args);
+            case "tabinfo" -> {
+                if (sender instanceof Player player) {
+                    for (String line : tabHook.describe(player).split("\n")) {
+                        msg(sender, line);
+                    }
+                } else {
+                    msg(sender, "&7" + tabHook.describe(null));
+                }
+            }
             default -> msg(sender, "&cНеизвестная подкоманда. &7 Используйте /" + label + " help");
         }
         return true;
@@ -495,6 +504,7 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
         msg(sender, "&7Режим редактирования: &e" + config.getEditMode());
         msg(sender, "&e/chatfmt help &7— показать эту справку");
         msg(sender, "&e/chatfmt reload &7— перезагрузить config.yml");
+        msg(sender, "&e/chatfmt tabinfo &7— диагностика интеграции с TAB");
         if (canEdit(sender)) {
             msg(sender, "&e/chatfmt set <путь> <значение> &7— изменить параметр");
             msg(sender, "&e/chatfmt get <путь> &7— посмотреть параметр");

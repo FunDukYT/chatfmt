@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -56,8 +57,11 @@ public final class ChatFormatter extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
-        // TAB и LuckPerms загружают игрока асинхронно — применяем с небольшой задержкой
-        Bukkit.getScheduler().runTaskLater(this, () -> tabHook.apply(event.getPlayer()), 10L);
+        // TAB и LuckPerms загружают игрока асинхронно — применяем несколько раз с задержкой
+        Player player = event.getPlayer();
+        for (long delay : new long[]{10L, 40L, 100L}) {
+            Bukkit.getScheduler().runTaskLater(this, () -> tabHook.apply(player), delay);
+        }
     }
 
     public void reloadConfigNow() {

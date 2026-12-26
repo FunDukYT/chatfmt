@@ -383,13 +383,27 @@ join-quit.quit
 
 ## 9. Интеграция с TAB
 
+**PlaceholderAPI не требуется** — интеграция идёт напрямую через TAB API, плейсхолдеры `%chatfmt_*%` регистрируются самим плагином в TAB.
+
 При установленном **TAB** (5.5+ / 6.x) и `settings.tab-integration: true` (по умолчанию):
 
 - цвет ника, персональные/групповые префиксы и суффиксы автоматически передаются в tablist через `TabListFormatManager`;
 - обновление происходит при входе игрока, при перезагрузке TAB (`TabLoadEvent`), при `/chatfmt reload` и сразу при изменении настроек командой;
 - регистрируются плейсхолдеры `%chatfmt_name%`, `%chatfmt_namecolor%`, `%chatfmt_prefix%`, `%chatfmt_suffix%`, `%chatfmt_group%` (в TAB и, при наличии PlaceholderAPI, в PAPI).
 
-Если вы хотите настраивать tablist вручную в `plugins/TAB/groups.yml`, отключите `settings.tab-integration: false` и пропишите:
+### Если цвета в TAB не отображаются
+
+1. Выполните `/chatfmt tabinfo` — команда покажет состояние `TabAPI`, включён ли `tablist-name-formatting`, загружен ли `TabPlayer`, и какие значения (`custom name/prefix/suffix`) реально заданы в TAB.
+2. В `plugins/TAB/config.yml` включите:
+
+```yaml
+tablist-name-formatting:
+  enabled: true
+```
+
+   При `enabled: false` метод `getTabListFormatManager()` возвращает `null`, и TAB не меняет имена в списке игроков (в логах появится предупреждение `[ChatFormatter]`).
+3. Убедитесь, что установлен **TAB 5.5+ / 6.x**, а в `config.yml` ChatFormatter стоит `settings.tab-integration: true`.
+4. Альтернатива, не зависящая от API: отключите `settings.tab-integration: false` и пропишите в `plugins/TAB/groups.yml`:
 
 ```yaml
 _DEFAULT_:

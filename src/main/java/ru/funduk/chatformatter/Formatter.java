@@ -50,6 +50,23 @@ public final class Formatter {
         return ColorUtil.translate(resolveNameColor(player));
     }
 
+    /** '&#'-коды в формате, который понимает TAB (без перевода в legacy §x). */
+    public String getTabNameRaw(Player player) {
+        return coloredDisplayName(player);
+    }
+
+    public String getTabNameColorRaw(Player player) {
+        return resolveNameColor(player);
+    }
+
+    public String getTabPrefixRaw(Player player) {
+        return getPlayerPrefix(player);
+    }
+
+    public String getTabSuffixRaw(Player player) {
+        return getPlayerSuffix(player);
+    }
+
     public String getTabPrefix(Player player) {
         return ColorUtil.translate(getPlayerPrefix(player));
     }
