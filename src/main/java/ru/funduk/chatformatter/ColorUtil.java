@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /**
  * Перевод цветовых кодов '&' и HEX ('&#RRGGBB', '#RRGGBB', '<#RRGGBB>') вlegacy-коды Minecraft (§).
- * Работает на Bukkit/Spigot/Mohist без зависимости от Adventure/MiniMessage.
+ * Работает на Bukkit/Spigot без зависимости от Adventure/MiniMessage.
  */
 public final class ColorUtil {
 

@@ -1,12 +1,13 @@
 package ru.funduk.chatformatter;
 
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 public final class ChatFormatter extends JavaPlugin implements Listener {
 
@@ -46,19 +47,31 @@ public final class ChatFormatter extends JavaPlugin implements Listener {
         getCommand("chatfmt").setExecutor(command);
         getCommand("chatfmt").setTabCompleter(command);
 
-        Bukkit.getScheduler().runTaskLater(this, () -> tabHook.applyAll(), 20L);
+        // TAB может включаться после ChatFormatter — повторяем подключение, пока оно не удастся
+        if (config.getBoolean("settings.tab-integration")) {
+            new BukkitRunnable() {
+                private int attempts;
+                @Override
+                public void run() {
+                    if (tabHook.tryInit() || ++attempts >= 600) {
+                        cancel();
+                    }
+                }
+            }.runTaskTimer(this, 20L, 20L);
+        }
 
         getLogger().info("ChatFormatter v" + getDescription().getVersion() + " включён. "
                 + "Режим редактирования: " + config.getEditMode()
                 + ", LuckPerms: " + (luckPerms.isAvailable() ? "да" : "нет")
                 + ", PlaceholderAPI: " + (papi ? "да" : "нет")
-                + ", TAB: " + (tabHook.isEnabled() ? "да" : "нет"));
+                + ", TAB: " + (tabHook.isInitialized() ? "подключён" : "ожидание загрузки"));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         // TAB и LuckPerms загружают игрока асинхронно — применяем несколько раз с задержкой
         Player player = event.getPlayer();
+        tabHook.tryInit();
         for (long delay : new long[]{10L, 40L, 100L}) {
             Bukkit.getScheduler().runTaskLater(this, () -> tabHook.apply(player), delay);
         }
@@ -67,6 +80,7 @@ public final class ChatFormatter extends JavaPlugin implements Listener {
     public void reloadConfigNow() {
         config.reload();
         playerData.load();
+        tabHook.tryInit();
         tabHook.applyAll();
     }
 

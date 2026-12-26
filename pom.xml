@@ -6,11 +6,11 @@
 
     <groupId>ru.funduk</groupId>
     <artifactId>ChatFormatter</artifactId>
-    <version>1.1.1</version>
+    <version>1.2.0</version>
     <packaging>jar</packaging>
 
     <name>ChatFormatter</name>
-    <description>Гибкое форматирование чата для Minecraft 1.20.1 (Mohist / Bukkit) с LuckPerms</description>
+    <description>Гибкое форматирование чата для Minecraft 1.20.1 (Bukkit) с LuckPerms</description>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
@@ -37,7 +37,7 @@
     </repositories>
 
     <dependencies>
-        <!-- Bukkit / Spigot API 1.20.1: предоставляется ядром Mohist -->
+        <!-- Bukkit / Spigot API 1.20.1: предоставляется сервером -->
         <dependency>
             <groupId>org.spigotmc</groupId>
             <artifactId>spigot-api</artifactId>

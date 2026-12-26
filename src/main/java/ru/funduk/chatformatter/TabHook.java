@@ -14,104 +14,45 @@ import org.bukkit.plugin.java.JavaPlugin;
  * Интеграция с TAB (NEZNAMY): передаёт цвета ников, префиксы и суффиксы
  * в tablist через TabListFormatManager и регистрирует плейсхолдеры TAB.
  * PlaceholderAPI не требуется. Совместимо с TAB 5.5+ и 6.x.
+ *
+ * Инициализация отложенная (tryInit): не зависит от порядка включения плагинов,
+ * поэтому работает, даже если TAB загружается после ChatFormatter.
  */
 public final class TabHook {
 
     private final JavaPlugin plugin;
     private final Formatter formatter;
-    private final boolean enabled;
-    private boolean warned;
+    private final boolean configured;
+    private volatile boolean initialized;
+    private boolean warnedFormat;
+    private boolean warnedApi;
 
     public TabHook(JavaPlugin plugin, Formatter formatter, ConfigManager config) {
         this.plugin = plugin;
         this.formatter = formatter;
-        this.enabled = config.getBoolean("settings.tab-integration")
-                && Bukkit.getPluginManager().isPluginEnabled("TAB");
-        if (enabled) {
-            register();
-        }
+        this.configured = config.getBoolean("settings.tab-integration");
+        tryInit();
     }
 
+    /** TAB установлен и интеграция разрешена в конфиге. */
     public boolean isEnabled() {
-        return enabled;
+        return configured && Bukkit.getPluginManager().isPluginEnabled("TAB");
     }
 
-    public void apply(Player player) {
-        if (!enabled) {
-            return;
+    /** TAB API успешно подключён (плейсхолдеры и слушатели зарегистрированы). */
+    public boolean isInitialized() {
+        return initialized;
+    }
+
+    /** Повторно вызывается до тех пор, пока TAB не будет включён. */
+    public boolean tryInit() {
+        if (!configured || initialized || !Bukkit.getPluginManager().isPluginEnabled("TAB")) {
+            return false;
         }
         try {
             TabAPI api = TabAPI.getInstance();
             if (api == null) {
-                warn("TAB установлен, но TabAPI не инициализирован.");
-                return;
-            }
-            TabPlayer tabPlayer = api.getPlayer(player.getUniqueId());
-            TabListFormatManager format = api.getTabListFormatManager();
-            if (format == null) {
-                warn("TAB: tablist-name-formatting отключён в plugins/TAB/config.yml — "
-                        + "включите tablist-name-formatting.enabled: true.");
-                return;
-            }
-            if (tabPlayer == null) {
-                return; // TAB ещё не загрузил игрока; повторное применение запланировано по таймеру
-            }
-            String prefix = formatter.getTabPrefixRaw(player);
-            String suffix = formatter.getTabSuffixRaw(player);
-            format.setPrefix(tabPlayer, prefix.isEmpty() ? null : prefix);
-            format.setName(tabPlayer, formatter.getTabNameRaw(player));
-            format.setSuffix(tabPlayer, suffix.isEmpty() ? null : suffix);
-        } catch (LinkageError | RuntimeException e) {
-            warn("TAB API недоступен или несовместим: " + e.getMessage()
-                    + ". Используйте TAB 5.5+ / 6.x или настройте %chatfmt_name% в TAB.");
-        }
-    }
-
-    public void applyAll() {
-        if (!enabled) {
-            return;
-        }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            apply(player);
-        }
-    }
-
-    /** Диагностика для /chatfmt tabinfo. */
-    public String describe(Player player) {
-        if (!enabled) {
-            return "интеграция выключена (TAB не установлен или settings.tab-integration: false)";
-        }
-        try {
-            TabAPI api = TabAPI.getInstance();
-            if (api == null) {
-                return "TabAPI = null";
-            }
-            TabListFormatManager format = api.getTabListFormatManager();
-            TabPlayer tabPlayer = player == null ? null : api.getPlayer(player.getUniqueId());
-            String state = "TabAPI: ок, tablist-name-formatting: "
-                    + (format == null ? "ОТКЛЮЧЁН" : "включён")
-                    + (player == null ? "" : ", TabPlayer: " + (tabPlayer == null ? "не загружен" : "загружен"));
-            if (player != null && format != null && tabPlayer != null) {
-                state += "\n&7  TAB custom name: &f" + safe(format.getCustomName(tabPlayer))
-                        + "&7, prefix: &f" + safe(format.getCustomPrefix(tabPlayer))
-                        + "&7, suffix: &f" + safe(format.getCustomSuffix(tabPlayer));
-            }
-            if (player != null) {
-                state += "\n&7  ChatFormatter name: &f" + safe(formatter.getTabNameRaw(player))
-                        + "&7, prefix: &f" + safe(formatter.getTabPrefixRaw(player));
-            }
-            return state;
-        } catch (LinkageError | RuntimeException e) {
-            return "ошибка TAB API: " + e.getMessage();
-        }
-    }
-
-    private void register() {
-        try {
-            TabAPI api = TabAPI.getInstance();
-            if (api == null) {
-                warn("TAB установлен, но TabAPI ещё не инициализирован.");
-                return;
+                return false;
             }
             api.getEventBus().register(PlayerLoadEvent.class, (EventHandler<PlayerLoadEvent>) event -> {
                 Player player = Bukkit.getPlayer(event.getPlayer().getUniqueId());
@@ -128,9 +69,94 @@ public final class TabHook {
             api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_suffix%", 100, tp -> rawSuffixOf(tp));
             api.getPlaceholderManager().registerPlayerPlaceholder("%chatfmt_group%", 100, tp -> groupOf(tp));
 
+            initialized = true;
             plugin.getLogger().info("TAB обнаружен: цвета ников и префиксы синхронизируются с tablist.");
+            applyAll();
+            return true;
         } catch (LinkageError | RuntimeException e) {
-            warn("Не удалось подключиться к TAB API: " + e.getMessage());
+            warnApi("Не удалось подключиться к TAB API: " + e.getMessage()
+                    + ". Используйте TAB 5.5+ / 6.x.");
+            return false;
+        }
+    }
+
+    public void apply(Player player) {
+        if (!configured) {
+            return;
+        }
+        tryInit();
+        if (!initialized) {
+            return;
+        }
+        try {
+            TabAPI api = TabAPI.getInstance();
+            if (api == null) {
+                return;
+            }
+            TabPlayer tabPlayer = api.getPlayer(player.getUniqueId());
+            TabListFormatManager format = api.getTabListFormatManager();
+            if (format == null) {
+                warnFormat("TAB: tablist-name-formatting отключён в plugins/TAB/config.yml — "
+                        + "включите tablist-name-formatting.enabled: true.");
+                return;
+            }
+            if (tabPlayer == null) {
+                return; // TAB ещё не загрузил игрока; повторное применение запланировано по таймеру
+            }
+            String prefix = formatter.getTabPrefixRaw(player);
+            String suffix = formatter.getTabSuffixRaw(player);
+            format.setPrefix(tabPlayer, prefix.isEmpty() ? null : prefix);
+            format.setName(tabPlayer, formatter.getTabNameRaw(player));
+            format.setSuffix(tabPlayer, suffix.isEmpty() ? null : suffix);
+        } catch (LinkageError | RuntimeException e) {
+            warnApi("TAB API недоступен или несовместим: " + e.getMessage());
+        }
+    }
+
+    public void applyAll() {
+        if (!configured) {
+            return;
+        }
+        tryInit();
+        if (!initialized) {
+            return;
+        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            apply(player);
+        }
+    }
+
+    /** Диагностика для /chatfmt tabinfo. */
+    public String describe(Player player) {
+        if (!configured) {
+            return "интеграция выключена (settings.tab-integration: false)";
+        }
+        if (!isEnabled()) {
+            return "плагин TAB не обнаружен (проверьте /plugins; для подключения нужен TAB 5.5+ / 6.x)";
+        }
+        tryInit();
+        if (!initialized) {
+            return "TAB установлен, но не удалось подключиться к TabAPI (см. логи сервера)";
+        }
+        try {
+            TabAPI api = TabAPI.getInstance();
+            TabListFormatManager format = api.getTabListFormatManager();
+            TabPlayer tabPlayer = player == null ? null : api.getPlayer(player.getUniqueId());
+            String state = "TabAPI: ок, tablist-name-formatting: "
+                    + (format == null ? "ОТКЛЮЧЁН (включите в plugins/TAB/config.yml)" : "включён")
+                    + (player == null ? "" : ", TabPlayer: " + (tabPlayer == null ? "не загружен" : "загружен"));
+            if (player != null && format != null && tabPlayer != null) {
+                state += "\n&7  TAB custom name: &f" + safe(format.getCustomName(tabPlayer))
+                        + "&7, prefix: &f" + safe(format.getCustomPrefix(tabPlayer))
+                        + "&7, suffix: &f" + safe(format.getCustomSuffix(tabPlayer));
+            }
+            if (player != null) {
+                state += "\n&7  ChatFormatter name: &f" + safe(formatter.getTabNameRaw(player))
+                        + "&7, prefix: &f" + safe(formatter.getTabPrefixRaw(player));
+            }
+            return state;
+        } catch (LinkageError | RuntimeException e) {
+            return "ошибка TAB API: " + e.getMessage();
         }
     }
 
@@ -163,9 +189,16 @@ public final class TabHook {
         return value == null || value.isEmpty() ? "(пусто)" : value.replace("&", "&&");
     }
 
-    private void warn(String message) {
-        if (!warned) {
-            warned = true;
+    private void warnFormat(String message) {
+        if (!warnedFormat) {
+            warnedFormat = true;
+            plugin.getLogger().warning("[ChatFormatter] " + message);
+        }
+    }
+
+    private void warnApi(String message) {
+        if (!warnedApi) {
+            warnedApi = true;
             plugin.getLogger().warning("[ChatFormatter] " + message);
         }
     }

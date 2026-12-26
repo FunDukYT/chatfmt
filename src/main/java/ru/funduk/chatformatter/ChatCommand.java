@@ -370,7 +370,9 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
         Map<UUID, String> players = playerData.getPlayerNames();
         msg(sender, "&7Персональные настройки игроков: &f"
                 + (players.isEmpty() ? "(нет)" : String.join(", ", players.values())));
-        msg(sender, "&7Интеграция TAB: &f" + (tabHook.isEnabled() ? "включена" : "выключена"));
+        msg(sender, "&7Интеграция TAB: &f" + (tabHook.isInitialized()
+                ? "активна"
+                : (tabHook.isEnabled() ? "ожидает TabAPI" : "выключена")));
     }
 
     private void handlePreview(CommandSender sender, String[] args) {
