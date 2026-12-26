@@ -7,6 +7,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -21,13 +22,20 @@ import java.util.stream.Collectors;
 public final class ChatCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-            "help", "reload", "set", "get", "reset", "group", "player", "mode", "list", "preview"
+            "help", "reload", "set", "get", "reset", "group", "player", "lp", "mode", "list", "preview"
     );
     private static final List<String> GROUP_FIELDS = List.of(
             "prefix", "suffix", "display-name", "name-color", "message-color"
     );
     private static final List<String> PLAYER_ACTIONS = List.of(
-            "name-color", "message-color", "reset", "info"
+            "prefix", "suffix", "name-color", "message-color", "reset", "info"
+    );
+    private static final List<String> LP_ACTIONS = List.of(
+            "creategroup", "setprefix", "setnamecolor", "join", "leave", "groups"
+    );
+    private static final List<String> COLOR_SUGGESTIONS = List.of(
+            "red", "green", "blue", "yellow", "gold", "aqua", "purple", "white", "gray",
+            "dark_red", "dark_blue", "&c", "&a", "&c&l", "&#FF5555", "none"
     );
 
     private final ChatFormatter plugin;
@@ -35,14 +43,16 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
     private final Formatter formatter;
     private final LuckPermsHook luckPerms;
     private final PlayerDataManager playerData;
+    private final TabHook tabHook;
 
     public ChatCommand(ChatFormatter plugin, ConfigManager config, Formatter formatter,
-                       LuckPermsHook luckPerms, PlayerDataManager playerData) {
+                       LuckPermsHook luckPerms, PlayerDataManager playerData, TabHook tabHook) {
         this.plugin = plugin;
         this.config = config;
         this.formatter = formatter;
         this.luckPerms = luckPerms;
         this.playerData = playerData;
+        this.tabHook = tabHook;
     }
 
     @Override
@@ -58,6 +68,7 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             case "mode" -> handleMode(sender, args);
             case "group" -> handleGroup(sender, args);
             case "player" -> handlePlayer(sender, args);
+            case "lp" -> handleLp(sender, args);
             case "list" -> handleList(sender);
             case "preview" -> handlePreview(sender, args);
             default -> msg(sender, "&cНеизвестная подкоманда. &7 Используйте /" + label + " help");
@@ -89,7 +100,7 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             return;
         }
         Object value = config.get(path);
-        msg(sender, "&7" + path + " &8= &f" + (value == null ? "(не задано)" : ColorUtil.translate(String.valueOf(value))));
+        msg(sender, "&7" + path + " &8= &f" + (value == null ? "(не задано)" : String.valueOf(value)));
     }
 
     private void handleSet(CommandSender sender, String[] args) {
@@ -101,7 +112,15 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             msg(sender, "&cИспользование: /chatfmt set <путь> <значение>");
             return;
         }
-        applySet(sender, args[1], join(args, 2));
+        String path = args[1];
+        String value = unquote(join(args, 2));
+        if (isColorPath(path)) {
+            value = normalizeColor(value, sender);
+            if (value == null) {
+                return;
+            }
+        }
+        applySet(sender, path, value);
     }
 
     private void handleReset(CommandSender sender, String[] args) {
@@ -119,6 +138,7 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             msg(sender, "&cНеизвестный параметр: &e" + path);
         } else {
             msg(sender, "&aПараметр &e" + path + " &aсброшен к значению по умолчанию.");
+            tabHook.applyAll();
         }
     }
 
@@ -153,7 +173,15 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             msg(sender, "&cНекорректное имя группы.");
             return;
         }
-        applySet(sender, "groups." + group + "." + field, join(args, 3));
+        String value = unquote(join(args, 3));
+        if ("name-color".equals(field) || "message-color".equals(field)) {
+            value = normalizeColor(value, sender);
+            if (value == null) {
+                return;
+            }
+        }
+        applySet(sender, "groups." + group + "." + field, value);
+        tabHook.applyAll();
     }
 
     private void handlePlayer(CommandSender sender, String[] args) {
@@ -162,78 +190,160 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 3) {
-            msg(sender, "&cИспользование: /chatfmt player <Ник|UUID> <name-color|message-color|reset|info> [цвет|none]");
+            msg(sender, "&cИспользование: /chatfmt player <Ник|UUID> <prefix|suffix|name-color|message-color|reset|info> [значение|none]");
             return;
         }
-        String target = args[1];
-        UUID uuid = resolvePlayerUuid(target);
+        UUID uuid = resolvePlayerUuid(args[1]);
         if (uuid == null) {
-            msg(sender, "&cИгрок не найден: &e" + target
+            msg(sender, "&cИгрок не найден: &e" + args[1]
                     + "&7. Укажите имя игрока, заходившего на сервер, или UUID.");
             return;
         }
         OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
-        String displayName = offline.getName() == null ? target : offline.getName();
+        String displayName = offline.getName() == null ? args[1] : offline.getName();
         String action = args[2].toLowerCase(Locale.ROOT);
 
         if (action.equals("info")) {
-            String nameColor = playerData.getColor(uuid, PlayerDataManager.NAME_COLOR);
-            String messageColor = playerData.getColor(uuid, PlayerDataManager.MESSAGE_COLOR);
             msg(sender, "&7Игрок: &e" + displayName + " &8(" + uuid + ")");
-            msg(sender, "&7name-color: &f" + (nameColor == null ? "(не задано)" : ColorUtil.translate(nameColor)));
-            msg(sender, "&7message-color: &f" + (messageColor == null ? "(не задано)" : ColorUtil.translate(messageColor)));
+            for (String field : PLAYER_ACTIONS) {
+                if (field.equals("info") || field.equals("reset")) {
+                    continue;
+                }
+                String value = playerData.getField(uuid, field);
+                msg(sender, "&7" + field + ": &f" + (value == null ? "(не задано)" : displayColor(value, field)));
+            }
             return;
         }
         if (action.equals("reset") || action.equals("clear")) {
             playerData.clear(uuid);
-            msg(sender, "&aПерсональные цвета игрока &e" + displayName + " &aсброшены.");
+            refreshPlayer(uuid);
+            msg(sender, "&aПерсональные настройки игрока &e" + displayName + " &aсброшены.");
             return;
         }
         if (!PlayerDataManager.getFields().contains(action)) {
-            msg(sender, "&cНеизвестное поле. &7Доступны: name-color, message-color, reset, info");
+            msg(sender, "&cНеизвестное поле. &7Доступны: prefix, suffix, name-color, message-color, reset, info");
             return;
         }
         if (args.length < 4) {
-            msg(sender, "&cИспользование: /chatfmt player " + displayName + " " + action + " <цвет|none>");
+            msg(sender, "&cИспользование: /chatfmt player " + displayName + " " + action + " <значение|none>");
             return;
         }
 
         String value = unquote(join(args, 3));
-        if (!playerData.setColor(uuid, displayName, action, value)) {
-            msg(sender, "&cНекорректный цвет: &e" + value
-                    + "&7. Примеры: &c&c, &a&a, &#FF5555, &7none (сбросить)");
+        if (PlayerDataManager.isColorField(action)) {
+            value = normalizeColor(value, sender);
+            if (value == null) {
+                return;
+            }
+        }
+        if (!playerData.setField(uuid, displayName, action, value)) {
+            msg(sender, "&cНекорректное значение: &e" + value
+                    + "&7. Для цветов примеры: &cred, &agreen, &#FF5555, &7none");
             return;
         }
+        refreshPlayer(uuid);
         if (value.isEmpty() || value.equalsIgnoreCase("none") || value.equalsIgnoreCase("default")) {
             msg(sender, "&aПерсональный &e" + action + " &aигрока &e" + displayName
-                    + " &aудалён (будет использоваться цвет группы/LuckPerms).");
+                    + " &aудалён (будет использоваться значение группы/LuckPerms).");
         } else {
             msg(sender, "&aИгроку &e" + displayName + " &aустановлен &e" + action
-                    + " &8= &f" + ColorUtil.translate(value));
+                    + " &8= &f" + displayColor(value, action));
         }
     }
 
-    private UUID resolvePlayerUuid(String input) {
-        try {
-            return UUID.fromString(input);
-        } catch (IllegalArgumentException ignored) {
-            // не UUID — ищем по имени
+    private void handleLp(CommandSender sender, String[] args) {
+        if (!canEdit(sender)) {
+            deny(sender);
+            return;
         }
-        Player online = Bukkit.getPlayerExact(input);
-        if (online != null) {
-            return online.getUniqueId();
+        if (!luckPerms.isAvailable()) {
+            msg(sender, "&cLuckPerms не установлен — команды /chatfmt lp недоступны.");
+            return;
         }
-        for (Map.Entry<UUID, String> entry : playerData.getPlayerNames().entrySet()) {
-            if (input.equalsIgnoreCase(entry.getValue())) {
-                return entry.getKey();
+        if (args.length < 2) {
+            msg(sender, "&cИспользование: /chatfmt lp <creategroup|setprefix|setnamecolor|join|leave|groups> ...");
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "creategroup" -> {
+                if (args.length < 3) {
+                    msg(sender, "&cИспользование: /chatfmt lp creategroup <группа> [префикс] [цвет ника]");
+                    return;
+                }
+                String prefix = args.length >= 4 ? unquote(join(args, 3, 4)) : null;
+                String color = args.length >= 5 ? unquote(join(args, 4)) : null;
+                runAsyncLp(sender, luckPerms.createGroup(args[2], prefix, color));
             }
-        }
-        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
-            if (input.equalsIgnoreCase(offline.getName())) {
-                return offline.getUniqueId();
+            case "setprefix" -> {
+                if (args.length < 4) {
+                    msg(sender, "&cИспользование: /chatfmt lp setprefix <группа> <префикс|none> [вес=100]");
+                    return;
+                }
+                String prefix = unquote(args[3]);
+                if (prefix.equalsIgnoreCase("none")) {
+                    prefix = "";
+                }
+                int priority = 100;
+                if (args.length >= 5) {
+                    try {
+                        priority = Integer.parseInt(args[4]);
+                    } catch (NumberFormatException e) {
+                        msg(sender, "&cВес должен быть целым числом.");
+                        return;
+                    }
+                }
+                runAsyncLp(sender, luckPerms.setGroupPrefix(args[2], prefix, priority));
             }
+            case "setnamecolor" -> {
+                if (args.length < 4) {
+                    msg(sender, "&cИспользование: /chatfmt lp setnamecolor <группа> <цвет|none>");
+                    return;
+                }
+                runAsyncLp(sender, luckPerms.setGroupNameColor(args[2], unquote(join(args, 3))));
+            }
+            case "join" -> {
+                if (args.length < 4) {
+                    msg(sender, "&cИспользование: /chatfmt lp join <Ник|UUID> <группа> [primary]");
+                    return;
+                }
+                UUID uuid = resolvePlayerUuid(args[2]);
+                if (uuid == null) {
+                    msg(sender, "&cИгрок не найден: &e" + args[2]);
+                    return;
+                }
+                boolean primary = args.length >= 5 && args[4].equalsIgnoreCase("primary");
+                runAsyncLp(sender, luckPerms.addUserToGroup(uuid, args[3], primary));
+            }
+            case "leave" -> {
+                if (args.length < 4) {
+                    msg(sender, "&cИспользование: /chatfmt lp leave <Ник|UUID> <группа>");
+                    return;
+                }
+                UUID uuid = resolvePlayerUuid(args[2]);
+                if (uuid == null) {
+                    msg(sender, "&cИгрок не найден: &e" + args[2]);
+                    return;
+                }
+                runAsyncLp(sender, luckPerms.removeUserFromGroup(uuid, args[3]));
+            }
+            case "groups" -> {
+                List<String> groups = luckPerms.getGroupNames();
+                msg(sender, "&7Группы LuckPerms: &f" + (groups.isEmpty() ? "(нет)" : String.join(", ", groups)));
+            }
+            default -> msg(sender, "&cНеизвестная lp-подкоманда. &7Доступны: "
+                    + String.join(", ", LP_ACTIONS));
         }
-        return null;
+    }
+
+    private void runAsyncLp(CommandSender sender, java.util.concurrent.CompletableFuture<String> future) {
+        future.whenComplete((result, error) -> new BukkitRunnable() {
+            @Override
+            public void run() {
+                msg(sender, result != null ? result : "&cОшибка LuckPerms: " + error.getMessage());
+                tabHook.applyAll();
+            }
+        }.runTask(plugin));
     }
 
     private void handleList(CommandSender sender) {
@@ -243,13 +353,15 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
         }
         msg(sender, "&b=== Текущие настройки ChatFormatter ===");
         msg(sender, "&7Режим редактирования: &e" + config.getEditMode());
-        msg(sender, "&7Формат чата: &f" + ColorUtil.translate(config.getString("format.chat")));
-        msg(sender, "&7Вход: &f" + ColorUtil.translate(config.getString("join-quit.join")));
-        msg(sender, "&7Выход: &f" + ColorUtil.translate(config.getString("join-quit.quit")));
+        msg(sender, "&7Формат чата: &f" + config.getString("format.chat"));
+        msg(sender, "&7Вход: &f" + config.getString("join-quit.join"));
+        msg(sender, "&7Выход: &f" + config.getString("join-quit.quit"));
         Set<String> groups = config.getConfiguredGroups();
         msg(sender, "&7Переопределения групп: &f" + (groups.isEmpty() ? "(нет)" : String.join(", ", groups)));
         Map<UUID, String> players = playerData.getPlayerNames();
-        msg(sender, "&7Персональные цвета игроков: &f" + (players.isEmpty() ? "(нет)" : String.join(", ", players.values())));
+        msg(sender, "&7Персональные настройки игроков: &f"
+                + (players.isEmpty() ? "(нет)" : String.join(", ", players.values())));
+        msg(sender, "&7Интеграция TAB: &f" + (tabHook.isEnabled() ? "включена" : "выключена"));
     }
 
     private void handlePreview(CommandSender sender, String[] args) {
@@ -275,15 +387,80 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
     }
 
     private void applySet(CommandSender sender, String path, String value) {
-        value = unquote(value);
         ConfigManager.Result result = config.set(path, value);
         switch (result) {
-            case OK -> msg(sender, "&aУстановлено: &e" + path + " &8= &f" + ColorUtil.translate(value));
+            case OK -> msg(sender, "&aУстановлено: &e" + path + " &8= &f"
+                    + (isColorPath(path) ? displayColor(value, path) : value));
             case UNKNOWN_PATH -> msg(sender, "&cНеизвестный параметр: &e" + path
                     + "&7. Список: /chatfmt get <Tab>");
             case INVALID_VALUE -> msg(sender, "&cНедопустимое значение для &e" + path
                     + "&7. Проверьте тип (true/false, число, OP_ONLY/PERMISSION/CONFIG_ONLY).");
         }
+        tabHook.applyAll();
+    }
+
+    private UUID resolvePlayerUuid(String input) {
+        try {
+            return UUID.fromString(input);
+        } catch (IllegalArgumentException ignored) {
+            // не UUID — ищем по имени
+        }
+        Player online = Bukkit.getPlayerExact(input);
+        if (online != null) {
+            return online.getUniqueId();
+        }
+        for (Map.Entry<UUID, String> entry : playerData.getPlayerNames().entrySet()) {
+            if (input.equalsIgnoreCase(entry.getValue())) {
+                return entry.getKey();
+            }
+        }
+        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
+            if (input.equalsIgnoreCase(offline.getName())) {
+                return offline.getUniqueId();
+            }
+        }
+        return null;
+    }
+
+    private void refreshPlayer(UUID uuid) {
+        Player online = Bukkit.getPlayer(uuid);
+        if (online != null) {
+            tabHook.apply(online);
+        }
+    }
+
+    /** Показывает и буквальный код, и цветной образец (иначе '&c' превращается в невидимый '§c'). */
+    private String displayColor(String value, String field) {
+        if (value == null || value.isEmpty()) {
+            return "(пусто)";
+        }
+        String literal = ColorUtil.translate(value.replace("&", "&&"));
+        if (PlayerDataManager.isColorField(field) || isColorPath(field)) {
+            return literal + " &8(пример: " + ColorUtil.translate(value) + "Пример&r&8)";
+        }
+        return ColorUtil.translate(value);
+    }
+
+    private String normalizeColor(String value, CommandSender sender) {
+        if (value == null || value.isEmpty() || value.equalsIgnoreCase("none")
+                || value.equalsIgnoreCase("default") || value.equals("\"\"")) {
+            return "";
+        }
+        String parsed = ColorNames.parse(value);
+        if (parsed == null) {
+            msg(sender, "&cНеизвестный цвет: &e" + value
+                    + "&7. Доступны названия: " + ColorNames.allNames()
+                    + "&7, а также &c&c, &#FF5555.");
+            return null;
+        }
+        return parsed;
+    }
+
+    private boolean isColorPath(String path) {
+        if ("format.default-name-color".equals(path) || "format.default-message-color".equals(path)) {
+            return true;
+        }
+        return path.matches("^groups\\.[a-zA-Z0-9_-]+\\.(name-color|message-color)$");
     }
 
     /** OP_ONLY — только операторы; PERMISSION — только с chatfmt.admin; CONFIG_ONLY — только config.yml. */
@@ -323,7 +500,8 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
             msg(sender, "&e/chatfmt get <путь> &7— посмотреть параметр");
             msg(sender, "&e/chatfmt reset <путь> &7— сбросить параметр");
             msg(sender, "&e/chatfmt group <группа> <поле> <значение|none> &7— переопределить данные группы");
-            msg(sender, "&e/chatfmt player <Ник> <name-color|message-color|reset|info> [цвет] &7— цвет конкретному игроку");
+            msg(sender, "&e/chatfmt player <Ник> <prefix|suffix|name-color|message-color|reset|info> [значение] &7— данные игрока");
+            msg(sender, "&e/chatfmt lp <creategroup|setprefix|setnamecolor|join|leave|groups> &7— управление группами LuckPerms");
             msg(sender, "&e/chatfmt mode <OP_ONLY|PERMISSION|CONFIG_ONLY> &7— сменить режим прав");
             msg(sender, "&e/chatfmt list &7— сводка настроек");
             msg(sender, "&e/chatfmt preview [сообщение] &7— предпросмотр формата");
@@ -339,6 +517,10 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
 
     private static String join(String[] args, int from) {
         return String.join(" ", Arrays.copyOfRange(args, from, args.length));
+    }
+
+    private static String join(String[] args, int from, int to) {
+        return String.join(" ", Arrays.copyOfRange(args, from, to));
     }
 
     /** Bukkit не снимает кавычки с аргументов команды — убираем обрамляющие " или '. */
@@ -375,19 +557,53 @@ public final class ChatCommand implements CommandExecutor, TabCompleter {
                     names.addAll(playerData.getPlayerNames().values());
                     yield filter(new ArrayList<>(names), args[1]);
                 }
+                case "lp" -> filter(LP_ACTIONS, args[1]);
                 case "preview" -> filter(Bukkit.getOnlinePlayers().stream()
                         .map(Player::getName).collect(Collectors.toList()), args[1]);
                 default -> List.of();
             };
         }
-        if (args.length == 3 && sub.equals("group")) {
-            return filter(GROUP_FIELDS, args[2]);
+        if (args.length == 3) {
+            return switch (sub) {
+                case "group" -> filter(GROUP_FIELDS, args[2]);
+                case "player" -> filter(PLAYER_ACTIONS, args[2]);
+                case "lp" -> switch (args[1].toLowerCase(Locale.ROOT)) {
+                    case "creategroup", "setprefix", "setnamecolor" -> filter(luckPerms.getGroupNames(), args[2]);
+                    case "join", "leave" -> {
+                        Set<String> names = new LinkedHashSet<>(Bukkit.getOnlinePlayers().stream()
+                                .map(Player::getName).collect(Collectors.toList()));
+                        names.addAll(playerData.getPlayerNames().values());
+                        yield filter(new ArrayList<>(names), args[2]);
+                    }
+                    default -> List.of();
+                };
+                default -> List.of();
+            };
         }
-        if (args.length == 3 && sub.equals("player")) {
-            return filter(PLAYER_ACTIONS, args[2]);
+        if (args.length == 4) {
+            return switch (sub) {
+                case "group" -> filter(GROUP_FIELDS.contains(args[2].toLowerCase(Locale.ROOT))
+                        && (args[2].equalsIgnoreCase("name-color") || args[2].equalsIgnoreCase("message-color"))
+                        ? COLOR_SUGGESTIONS : List.of("none", "", "&c[Admins] "), args[3]);
+                case "player" -> filter(PLAYER_ACTIONS.contains(args[2].toLowerCase(Locale.ROOT))
+                        && (args[2].equalsIgnoreCase("name-color") || args[2].equalsIgnoreCase("message-color"))
+                        ? COLOR_SUGGESTIONS : List.of("none", "&c[VIP] "), args[3]);
+                case "lp" -> switch (args[1].toLowerCase(Locale.ROOT)) {
+                    case "creategroup" -> filter(List.of("&c[Admin] ", "&6[VIP] "), args[3]);
+                    case "setprefix" -> filter(List.of("&c[Admin] ", "none"), args[3]);
+                    case "setnamecolor" -> filter(COLOR_SUGGESTIONS, args[3]);
+                    case "join" -> filter(luckPerms.getGroupNames(), args[3]);
+                    case "leave" -> filter(luckPerms.getGroupNames(), args[3]);
+                    default -> List.of();
+                };
+                default -> List.of();
+            };
         }
-        if (args.length == 4 && (sub.equals("group") || sub.equals("player"))) {
-            return filter(List.of("none", "", "&c", "&a", "&e", "&b", "&f", "&c&l", "&#FF5555"), args[3]);
+        if (args.length == 5 && sub.equals("lp") && args[1].equalsIgnoreCase("creategroup")) {
+            return filter(COLOR_SUGGESTIONS, args[4]);
+        }
+        if (args.length == 5 && sub.equals("lp") && args[1].equalsIgnoreCase("join")) {
+            return filter(List.of("primary"), args[4]);
         }
         return List.of();
     }

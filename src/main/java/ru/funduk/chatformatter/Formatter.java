@@ -6,10 +6,11 @@ import org.bukkit.entity.Player;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Собирает итоговую строку чата / входа / выхода из шаблона конфига,
- * данных LuckPerms и плейсхолдеров.
+ * данных LuckPerms, персональных настроек игрока и плейсхолдеров.
  */
 public final class Formatter {
 
@@ -40,6 +41,56 @@ public final class Formatter {
         return build(player, config.getString("join-quit.quit"), "");
     }
 
+    /** Имя для списка игроков TAB с цветом ника, заданным этим плагином. */
+    public String getTabName(Player player) {
+        return ColorUtil.translate(coloredDisplayName(player));
+    }
+
+    public String getTabNameColor(Player player) {
+        return ColorUtil.translate(resolveNameColor(player));
+    }
+
+    public String getTabPrefix(Player player) {
+        return ColorUtil.translate(getPlayerPrefix(player));
+    }
+
+    public String getTabSuffix(Player player) {
+        return ColorUtil.translate(getPlayerSuffix(player));
+    }
+
+    public String getPlayerPrefix(Player player) {
+        String personal = playerData.getField(player.getUniqueId(), PlayerDataManager.PREFIX);
+        if (personal != null) {
+            return personal;
+        }
+        String group = luckPerms.getPrimaryGroup(player);
+        String groupOverride = override(group, "prefix");
+        return groupOverride != null ? groupOverride : luckPerms.getPrefix(player);
+    }
+
+    public String getPlayerSuffix(Player player) {
+        String personal = playerData.getField(player.getUniqueId(), PlayerDataManager.SUFFIX);
+        if (personal != null) {
+            return personal;
+        }
+        String group = luckPerms.getPrimaryGroup(player);
+        String groupOverride = override(group, "suffix");
+        return groupOverride != null ? groupOverride : luckPerms.getSuffix(player);
+    }
+
+    public String getPlayerGroup(Player player) {
+        return luckPerms.getPrimaryGroup(player);
+    }
+
+    public String getPlayerGroupDisplay(Player player) {
+        String group = luckPerms.getPrimaryGroup(player);
+        return firstNonEmpty(
+                override(group, "display-name"),
+                luckPerms.getGroupMeta(group, "display-name"),
+                capitalize(group)
+        );
+    }
+
     private String build(Player player, String template, String processedMessage) {
         if (template == null || template.isEmpty()) {
             return processedMessage;
@@ -48,46 +99,14 @@ public final class Formatter {
         String group = luckPerms.getPrimaryGroup(player);
         Map<String, String> meta = luckPerms.getMeta(player);
 
-        String prefix = override(group, "prefix");
-        if (prefix == null) {
-            prefix = luckPerms.getPrefix(player);
-        }
-
-        String suffix = override(group, "suffix");
-        if (suffix == null) {
-            suffix = luckPerms.getSuffix(player);
-        }
-
-        String nameColor = firstNonEmpty(
-                playerData.getColor(player.getUniqueId(), PlayerDataManager.NAME_COLOR),
-                override(group, "name-color"),
-                meta.get("name-color"),
-                config.getString("format.default-name-color")
-        );
-
-        String displayBase = firstNonEmpty(
-                override(group, "display-name"),
-                meta.get("display-name"),
-                safeDisplayName(player)
-        );
-        String coloredName = ColorUtil.hasColorCodes(displayBase)
-                ? displayBase
-                : nameColor + displayBase;
-
-        String groupDisplay = firstNonEmpty(
-                override(group, "display-name"),
-                luckPerms.getGroupMeta(group, "display-name"),
-                capitalize(group)
-        );
-
         String result = template;
         Map<String, String> replacements = new LinkedHashMap<>();
-        replacements.put("prefix", prefix);
-        replacements.put("suffix", suffix);
+        replacements.put("prefix", getPlayerPrefix(player));
+        replacements.put("suffix", getPlayerSuffix(player));
         replacements.put("group", group);
-        replacements.put("group_display", groupDisplay);
-        replacements.put("name", nameColor + player.getName());
-        replacements.put("display_name", coloredName);
+        replacements.put("group_display", getPlayerGroupDisplay(player));
+        replacements.put("name", ColorUtil.translate(resolveNameColor(player)) + player.getName());
+        replacements.put("display_name", coloredDisplayName(player));
         replacements.put("player", player.getName());
         replacements.put("world", player.getWorld().getName());
 
@@ -119,6 +138,47 @@ public final class Formatter {
         return result.replace("%message%", processedMessage);
     }
 
+    private String coloredDisplayName(Player player) {
+        String nameColor = resolveNameColor(player);
+        String displayBase = firstNonEmpty(
+                override(luckPerms.getPrimaryGroup(player), "display-name"),
+                luckPerms.getMeta(player).get("display-name"),
+                safeDisplayName(player)
+        );
+        return ColorUtil.hasColorCodes(displayBase) ? displayBase : nameColor + displayBase;
+    }
+
+    private String resolveNameColor(Player player) {
+        UUID uuid = player.getUniqueId();
+        String group = luckPerms.getPrimaryGroup(player);
+        return resolveColor(firstNonEmpty(
+                playerData.getField(uuid, PlayerDataManager.NAME_COLOR),
+                override(group, "name-color"),
+                luckPerms.getMeta(player).get("name-color"),
+                config.getString("format.default-name-color")
+        ));
+    }
+
+    private String resolveMessageColor(Player player) {
+        UUID uuid = player.getUniqueId();
+        String group = luckPerms.getPrimaryGroup(player);
+        return resolveColor(firstNonEmpty(
+                playerData.getField(uuid, PlayerDataManager.MESSAGE_COLOR),
+                override(group, "message-color"),
+                luckPerms.getMeta(player).get("message-color"),
+                config.getString("format.default-message-color")
+        ));
+    }
+
+    /** Позволяет писать цвета названиями ("red", "dark_red bold") и в конфиге, и в meta LuckPerms. */
+    private static String resolveColor(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String parsed = ColorNames.parse(raw);
+        return parsed == null ? raw : parsed;
+    }
+
     private String processMessage(String raw, String messageColor) {
         String message = raw == null ? "" : raw;
         int maxLength = config.getInt("format.max-message-length");
@@ -136,16 +196,6 @@ public final class Formatter {
 
         String colored = ColorUtil.translate(message);
         return ColorUtil.hasColorCodes(colored) ? colored : color + colored;
-    }
-
-    private String resolveMessageColor(Player player) {
-        String group = luckPerms.getPrimaryGroup(player);
-        return firstNonEmpty(
-                playerData.getColor(player.getUniqueId(), PlayerDataManager.MESSAGE_COLOR),
-                override(group, "message-color"),
-                luckPerms.getMeta(player).get("message-color"),
-                config.getString("format.default-message-color")
-        );
     }
 
     /** null означает «переопределения нет, использовать LuckPerms». Пустая строка — осознанное «скрыть». */

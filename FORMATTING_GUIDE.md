@@ -84,7 +84,26 @@ Hex можно сочетать со стилями:
 | `&&&cКрасный` | `&` + красный «Красный» |
 | `A && B` | `A & B` |
 
-### 2.5. Примеры сочетаний кодов
+### 2.5. Названия цветов и стилей
+
+В командах (`/chatfmt player`, `/chatfmt group`, `/chatfmt set` для полей цвета), в `config.yml` и в LuckPerms `meta.name-color` вместо кодов можно писать названия:
+
+| Название | Код | Название | Код |
+|----------|-----|----------|-----|
+| `black` | `&0` | `blue` | `&9` |
+| `dark_blue` / `navy` | `&1` | `green` | `&a` |
+| `dark_green` | `&2` | `aqua` / `cyan` | `&b` |
+| `dark_aqua` / `dark_teal` | `&3` | `red` | `&c` |
+| `dark_red` | `&4` | `light_purple` / `purple` / `magenta` | `&d` |
+| `dark_purple` | `&5` | `yellow` | `&e` |
+| `gold` / `orange` | `&6` | `white` | `&f` |
+| `gray` / `grey` | `&7` | `dark_gray` / `dark_grey` | `&8` |
+
+Стили: `bold` (`&l`), `italic` (`&o`), `underline` (`&n`), `strikethrough` (`&m`), `obfuscated` / `magic` (`&k`), `reset` (`&r`).
+
+Можно комбинировать через пробел, `+` или запятую: `red bold` → `&c&l`, `dark_red + underline` → `&4&n`. Коды `&c`, `&#FF5555`, `#FF5555`, `<#55AAFF>` по-прежнему работают.
+
+### 2.6. Примеры сочетаний кодов
 
 | Шаблон | Результат |
 |--------|-----------|
@@ -167,22 +186,27 @@ format:
 3. LuckPerms: `meta.message-color`
 4. `format.default-message-color` (по умолчанию `&f`)
 
-### Персональные цвета конкретных игроков
+### Персональные префиксы, суффиксы и цвета игроков
 
-Оператор (или консоль) может задать цвет ника и/или цвет сообщений отдельному игроку. Значения хранятся в `plugins/ChatFormatter/players.yml` по UUID и имеют наивысший приоритет:
+Оператор (или консоль) может задать отдельному игроку префикс, суффикс, цвет ника и/или цвет сообщений. Значения хранятся в `plugins/ChatFormatter/players.yml` по UUID и имеют наивысший приоритет:
 
 ```text
-/chatfmt player FunDuk name-color "&c"
+/chatfmt player FunDuk prefix "&c[Игрок] "
+/chatfmt player FunDuk suffix "&e★"
+/chatfmt player FunDuk name-color red
+/chatfmt player FunDuk name-color "dark_red bold"
 /chatfmt player FunDuk message-color "&#FFAA00"
 /chatfmt player FunDuk info
-/chatfmt player FunDuk name-color none
+/chatfmt player FunDuk prefix none
 /chatfmt player FunDuk reset
 ```
 
-- Принимаются только корректные коды: `&a`, `&c&l`, `&#FF5555`, `#00FF00`, `<#55AAFF>`; произвольный текст отклоняется.
+- Для цветов принимаются названия (`red`, `green`, `dark_red bold`), коды (`&a`, `&c&l`), HEX (`&#FF5555`, `#00FF00`, `<#55AAFF>`); произвольный текст отклоняется.
+- Префикс/суффикс могут содержать любой текст с цветовыми кодами; пустая строка `""` или `none` скрывает/сбрасывает их.
 - Цель задаётся по имени онлайн-игрока, по имени из базы UUID/`players.yml` или по UUID — работает и для офлайн-игроков.
-- `none` сбрасывает один цвет, `reset` удаляет все персональные настройки игрока, `info` показывает текущие.
+- `none` сбрасывает одно поле, `reset` удаляет все персональные настройки игрока, `info` показывает текущие.
 - Права на команду те же, что и на остальное редактирование (`OP_ONLY`: операторы и консоль; `PERMISSION`: `chatfmt.admin` и консоль; `CONFIG_ONLY`: отключено).
+- При установке TAB персональные префиксы и цвета ника сразу применяются и в списке игроков.
 
 Пример `players.yml`:
 
@@ -190,6 +214,7 @@ format:
 players:
   069a79f4-44e9-4726-a5be-fca90e38aaf5:
     name: FunDuk
+    prefix: '&c[Игрок] '
     name-color: '&c'
     message-color: '&#FFAA00'
 ```
@@ -243,6 +268,28 @@ groups:
 
 Число `100` — вес префикса/суффикса; при нескольких префиксах показывается самый тяжёлый.
 
+### Создание групп и добавление игроков через ChatFormatter
+
+Не обязательно вручную вводить команды LuckPerms — все эти операции доступны из `/chatfmt lp` (оператор / консоль):
+
+```text
+/chatfmt lp creategroup <группа> ["префикс"] [цвет ника]
+/chatfmt lp setprefix <группа> <префикс|none> [вес=100]
+/chatfmt lp setnamecolor <группа> <цвет|none>
+/chatfmt lp join <Ник|UUID> <группа> [primary]
+/chatfmt lp leave <Ник|UUID> <группа>
+/chatfmt lp groups
+```
+
+```text
+/chatfmt lp creategroup vip "&6[VIP] " gold
+/chatfmt lp setprefix admin "&4[&cАДМИН&4] " 100
+/chatfmt lp setnamecolor admin red
+/chatfmt lp join Steve vip primary
+```
+
+`join`/`leave` загружают профиль игрока в LuckPerms по UUID через API, поэтому работают даже если LuckPerms ещё не видел игрока онлайн.
+
 ---
 
 ## 6. Сообщения входа и выхода
@@ -278,7 +325,8 @@ join-quit:
 | `set <путь> <значение>` | `/chatfmt set format.chat "&7%prefix%%display_name%%suffix%&8 » &r%message%"` |
 | `reset <путь>` | `/chatfmt reset format.chat` |
 | `group <группа> <поле> <значение\|none>` | `/chatfmt group admin prefix "&c[ADMIN] "` |
-| `player <Ник\|UUID> <name-color\|message-color\|reset\|info> [цвет]` | `/chatfmt player FunDuk name-color "&c"` |
+| `player <Ник\|UUID> <prefix\|suffix\|name-color\|message-color\|reset\|info> [значение]` | `/chatfmt player FunDuk name-color red` |
+| `lp <creategroup\|setprefix\|setnamecolor\|join\|leave\|groups>` | `/chatfmt lp join FunDuk vip primary` |
 | `mode <режим>` | `/chatfmt mode PERMISSION` |
 | `list` | `/chatfmt list` |
 | `preview [текст]` | `/chatfmt preview Привет, мир` |
@@ -293,6 +341,7 @@ join-quit:
 settings.edit-mode
 settings.admin-permission
 settings.plugin-prefix
+settings.tab-integration
 settings.debug
 format.chat
 format.default-name-color
@@ -332,7 +381,26 @@ join-quit.quit
 
 ---
 
-## 9. Частые проблемы
+## 9. Интеграция с TAB
+
+При установленном **TAB** (5.5+ / 6.x) и `settings.tab-integration: true` (по умолчанию):
+
+- цвет ника, персональные/групповые префиксы и суффиксы автоматически передаются в tablist через `TabListFormatManager`;
+- обновление происходит при входе игрока, при перезагрузке TAB (`TabLoadEvent`), при `/chatfmt reload` и сразу при изменении настроек командой;
+- регистрируются плейсхолдеры `%chatfmt_name%`, `%chatfmt_namecolor%`, `%chatfmt_prefix%`, `%chatfmt_suffix%`, `%chatfmt_group%` (в TAB и, при наличии PlaceholderAPI, в PAPI).
+
+Если вы хотите настраивать tablist вручную в `plugins/TAB/groups.yml`, отключите `settings.tab-integration: false` и пропишите:
+
+```yaml
+_DEFAULT_:
+  tabprefix: "%chatfmt_prefix%"
+  customtabname: "%chatfmt_name%"
+  tabsuffix: "%chatfmt_suffix%"
+```
+
+---
+
+## 10. Частые проблемы
 
 **В чате видны буквальные `&r`, `&8`** — шаблон не прошёл перевод кодов (исправлено в версии 1.0.0 после сборки с исправлением `Formatter.java`); обновите JAR и сделайте `/chatfmt reload`.
 
@@ -343,3 +411,7 @@ join-quit.quit
 **Изменения не применяются** — `/chatfmt reload` или перезапуск сервера; при редактировании файла вручную следите за отступами и кавычками YAML (`: ` внутри некавыченной строки ломает YAML).
 
 **Игрок пишет `%prefix%` в сообщении** — подстановка плейсхолдеров происходит только в шаблоне, `%message%` вставляется последним, поэтому подменить плейсхолдер нельзя.
+
+**В ответе команды после `= ` ничего не видно** — это невидимый цветовой код `§c`; с 1.1.0 команда показывает и буквальный код, и цветной образец: `&c (пример: Пример)`.
+
+**TAB не показывает цвет ника** — проверьте, что установлен TAB 5.5+ / 6.x, `settings.tab-integration: true` и в логах нет предупреждения о несовместимости TAB API; альтернативно используйте `%chatfmt_name%` в `groups.yml` TAB.

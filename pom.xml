@@ -6,7 +6,7 @@
 
     <groupId>ru.funduk</groupId>
     <artifactId>ChatFormatter</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>ChatFormatter</name>
@@ -29,6 +29,10 @@
         <repository>
             <id>placeholderapi-repo</id>
             <url>https://repo.extendedclip.com/content/repositories/placeholderapi/</url>
+        </repository>
+        <repository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
         </repository>
     </repositories>
 
@@ -54,6 +58,14 @@
             <groupId>me.clip</groupId>
             <artifactId>placeholderapi</artifactId>
             <version>2.11.5</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- TAB API (NEZNAMY): предоставляется плагином TAB, не включается в jar -->
+        <dependency>
+            <groupId>com.github.NEZNAMY</groupId>
+            <artifactId>TAB-API</artifactId>
+            <version>6.3.0</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>

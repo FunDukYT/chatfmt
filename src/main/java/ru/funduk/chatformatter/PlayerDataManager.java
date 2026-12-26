@@ -1,6 +1,5 @@
 package ru.funduk.chatformatter;
 
-import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -14,14 +13,18 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Персональные переопределения цветов игроков (plugins/ChatFormatter/players.yml).
+ * Персональные настройки игроков (plugins/ChatFormatter/players.yml):
+ * префикс, суффикс, цвет ника и цвет сообщений.
  * Имеют наивысший приоритет над настройками групп и LuckPerms.
  */
 public final class PlayerDataManager {
 
+    public static final String PREFIX = "prefix";
+    public static final String SUFFIX = "suffix";
     public static final String NAME_COLOR = "name-color";
     public static final String MESSAGE_COLOR = "message-color";
-    private static final Set<String> FIELDS = Set.of(NAME_COLOR, MESSAGE_COLOR);
+    private static final Set<String> FIELDS = Set.of(PREFIX, SUFFIX, NAME_COLOR, MESSAGE_COLOR);
+    private static final Set<String> COLOR_FIELDS = Set.of(NAME_COLOR, MESSAGE_COLOR);
 
     /** Разрешённые последовательности кодов: &a, &c&l, &#FF5555, #FF5555, <#FF5555> */
     private static final Pattern COLOR_VALUE = Pattern.compile(
@@ -52,15 +55,15 @@ public final class PlayerDataManager {
         }
     }
 
-    public String getColor(UUID uuid, String field) {
+    public String getField(UUID uuid, String field) {
         if (data == null || uuid == null || !FIELDS.contains(field)) {
             return null;
         }
         return data.getString("players." + uuid + "." + field);
     }
 
-    /** null или пустая строка удаляет переопределение. Возвращает false при некорректном формате цвета. */
-    public boolean setColor(UUID uuid, String playerName, String field, String value) {
+    /** null, "" или "none"/"default" удаляет переопределение. Возвращает false при некорректном значении. */
+    public boolean setField(UUID uuid, String playerName, String field, String value) {
         if (!FIELDS.contains(field)) {
             return false;
         }
@@ -68,18 +71,22 @@ public final class PlayerDataManager {
         if (value == null || value.isEmpty() || value.equalsIgnoreCase("none") || value.equalsIgnoreCase("default")) {
             data.set(path + "." + field, null);
         } else {
-            String trimmed = value.trim();
-            if (!COLOR_VALUE.matcher(trimmed).matches()) {
-                return false;
+            String normalized = value.trim();
+            if (COLOR_FIELDS.contains(field)) {
+                normalized = ColorNames.parse(normalized);
+                if (normalized == null || !COLOR_VALUE.matcher(normalized).matches()) {
+                    return false;
+                }
             }
-            data.set(path + "." + field, trimmed);
+            data.set(path + "." + field, normalized);
         }
         if (playerName != null && !playerName.isEmpty()) {
             data.set(path + ".name", playerName);
         }
         ConfigurationSection section = data.getConfigurationSection(path);
-        boolean hasColor = section != null && (section.isSet(NAME_COLOR) || section.isSet(MESSAGE_COLOR));
-        if (!hasColor) {
+        boolean hasAny = section != null && (section.isSet(PREFIX) || section.isSet(SUFFIX)
+                || section.isSet(NAME_COLOR) || section.isSet(MESSAGE_COLOR));
+        if (!hasAny) {
             data.set(path, null);
         }
         save();
@@ -99,7 +106,8 @@ public final class PlayerDataManager {
             return false;
         }
         ConfigurationSection section = data.getConfigurationSection("players." + uuid);
-        return section != null && (section.isSet(NAME_COLOR) || section.isSet(MESSAGE_COLOR));
+        return section != null && (section.isSet(PREFIX) || section.isSet(SUFFIX)
+                || section.isSet(NAME_COLOR) || section.isSet(MESSAGE_COLOR));
     }
 
     public Map<UUID, String> getPlayerNames() {
@@ -124,6 +132,10 @@ public final class PlayerDataManager {
 
     public static Set<String> getFields() {
         return FIELDS;
+    }
+
+    public static boolean isColorField(String field) {
+        return COLOR_FIELDS.contains(field);
     }
 
     private void save() {

@@ -18,6 +18,10 @@ settings:
   # Префикс служебных сообщений плагина
   plugin-prefix: '&8[&bChatFormatter&8] &r'
 
+  # Интеграция с TAB (NEZNAMY): автоматически отображать в списке игроков
+  # цвета ников, префиксы и суффиксы, установленные этим плагином
+  tab-integration: true
+
   # Выводить подробные сообщения в консоль при отладке
   debug: false
 
@@ -36,7 +40,8 @@ format:
   #   плейсхолдеры PlaceholderAPI (если установлен)
   chat: '%prefix%&r %display_name%%suffix%&r &8» &r%message%'
 
-  # Цвет ника по умолчанию (если нет переопределения в groups и meta name-color в LuckPerms)
+  # Цвет ника по умолчанию (если нет переопределения в groups / players.yml / meta name-color)
+  # Можно писать кодом (&c, &#FF5555) или названием (red, dark_red bold, green)
   default-name-color: '&f'
 
   # Цвет сообщения по умолчанию (применяется к сообщению без собственных цветов)
